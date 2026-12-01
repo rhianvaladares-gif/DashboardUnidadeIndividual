@@ -206,6 +206,7 @@ html{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset
   <p class="sub">Demanda, canais e desempenho por faixa de preço.</p>
   <div class="chips" data-draw="meta" aria-label="Contexto da análise"></div>
   <p class="insight" data-draw="insight" aria-live="polite"></p>
+  <p class="note">Passe o mouse (ou use a tecla Tab) em qualquer número, barra, cartão ou título para ver como ele foi calculado.</p>
 </header>
 </div>
 
@@ -537,6 +538,7 @@ dash.calc('bairrosSel',{inputs:['leads'],title:'Bairros da classe territorial se
   return Array.from(m,([b,x])=>{const o={bairro:b,leads:x.length,pctClasse:rt(x.length,N),taxaAvanco:rt(sm(x,'avancou'),x.length)};FX.forEach((f,i)=>{o[FK[i]]=x.filter(d=>d.faixa===f).length;});return o;})
     .sort((p,q)=>q.leads-p.leads).slice(0,10);
 }});
+dash.calc('tendUn',{inputs:['leads'],title:'Base da tendência por unidade',description:'Leads de set–nov e de jun–ago por unidade (todo o histórico), base da tendência.',fn:(leads)=>UN.map(u=>{const all=leads.filter(d=>d.unidade===u);return {unidade:u,sn:all.filter(d=>d.data>='2026-09-01').length,ja:all.filter(d=>d.data>='2026-06-01'&&d.data<='2026-08-31').length};})});
 /* ---------- Ticket médio por unidade ---------- */
 dash.calc('ticketUn',{inputs:['leads'],title:'Ticket médio dos leads por unidade',description:'Média do valor do imóvel dos leads com valor informado, por unidade, no período escolhido. Não considera os registros acima de R$ 10 milhões (para conferência).',fn:(leads)=>{
   const p=dash.params(),a=p.inicio||D0,b=p.fim||D1;
@@ -576,7 +578,7 @@ function hcell(text,sty,tip,cls){
   if(tip)tipped(c,tip);return c;
 }
 function seg(opts,cur,on,label){
-  return opts.map(o=>el('button',{type:'button','aria-pressed':String(o.v===cur),onclick:()=>{on(o.v);dash.refresh();}},o.t));
+  return opts.map(o=>el('button',{type:'button','aria-pressed':String(o.v===cur),'data-tip':o.tip||null,onclick:()=>{on(o.v);dash.refresh();}},o.t));
 }
 function monthOverlaps(m,a,b){const s=m+'-01',e=m+'-31';return !(e<a||s>b);}
 const varOf=(cur,prev)=>prev==null?null:(prev===0?(cur>0?'new':'none'):(cur-prev)/prev);
@@ -587,7 +589,9 @@ dash.draw('meta',box=>{const p=P();
   mount(box,el('span',{class:'chip'},'Unidade',el('b',{text:p.u==='Todas'?'Todas as unidades':p.u})),
     el('span',{class:'chip'},'Período',el('b',{text:fD(p.a)+' a '+fD(p.b)})),
     el('span',{class:'chip'},'Base atualizada em',el('b',{text:BASE_UPDATE})),
-    el('span',{class:'chip'},'Fonte',el('b',{text:'CRM Imoview (snapshot estático)'})));});
+    el('span',{class:'chip'},'Fonte',el('b',{text:'CRM Imoview (snapshot estático)'})));
+  const tips=['Unidade escolhida no filtro. "Todas as unidades" soma Centro Sul, Cidade Nova, Nova Suíça, Pampulha e Prime (Lançamentos ficam de fora).','Intervalo do filtro de datas, aplicado à data de inclusão do lead no CRM (a data em que o lead foi criado).','Data e hora da exportação do CRM. É um snapshot estático: não atualiza em tempo real.','Fonte dos dados: leads de venda do CRM Imoview, sem Lançamentos, Barra Lar e leads de proprietários.'];
+  [...box.children].forEach((c,i)=>{c.setAttribute('tabindex','0');c.setAttribute('data-tip',tips[i]);});});
 dash.draw('insight',box=>{
   const r=dash.data('resumo'),f=dash.data('faixaResumo');if(r.status!=='ok'||f.status!=='ok'||!r.data[0]){box.textContent='';return;}
   const s=r.data[0],p=P(),un=p.u==='Todas'?'As cinco unidades receberam':('A unidade '+p.u+' recebeu');
@@ -597,6 +601,7 @@ dash.draw('insight',box=>{
   mount(box,un+' ',el('em',{text:fN(s.leads)+' leads'}),' entre '+fD(p.a)+' e '+fD(p.b)+'. ',
     dom?['A maior concentração está na faixa ',el('em',{text:fxl(dom.faixa)}),', responsável por '+fP(dom.pct)+' da demanda. ']:'',
     fP(s.avancaram/s.leads)+' dos leads avançaram e '+fP(s.fora/s.leads)+' vieram de bairros fora do mapa.');
+  box.setAttribute('tabindex','0');box.setAttribute('data-tip','Frase gerada com os números da seleção.\nTotal = leads criados no período ('+fN(s.leads)+').\nFaixa dominante = faixa com mais leads entre as com valor informado'+(dom?' ('+fxl(dom.faixa)+': '+ratioTxt(dom.leads,s.leads)+')':'')+'.\nAvançaram = '+ratioTxt(s.avancaram,s.leads)+'.\nFora do mapa = '+ratioTxt(s.fora,s.leads)+'.');
 });
 
 /* ---------- Cards executivos ---------- */
@@ -621,7 +626,7 @@ dash.draw('cards',box=>{
   const s=r.data[0],n=s.leads,p=P(),valid=f.data.filter(x=>x.faixa!=='Sem valor'&&x.leads>0).sort((x,y)=>y.leads-x.leads),dom=valid[0];
   const info=(t)=>el('button',{type:'button',class:'info','data-tip':t,'aria-label':t},'i');
   const sparkHost=el('div',{class:'spark'});
-  const c1=el('div',{class:'card big dark'},el('div',{class:'lbl'},'Total de leads'),
+  const c1=el('div',{class:'card big dark'},el('div',{class:'lbl'},'Total de leads',info('Total de leads = leads de venda criados no período (data de inclusão no CRM) na unidade escolhida, já sem lançamentos, Barra Lar e leads de proprietários. A variação compara com o período anterior de mesma duração: (atual − anterior) ÷ anterior. O minigráfico mostra todos os meses da unidade.')),
     el('div',{class:'val num',text:fN(n)}),
     el('div',{class:'aux',text:p.u==='Todas'?'Todas as unidades':p.u}),
     el('div',{class:'delta',text:deltaTxt(n,s.prevLeads,s.prevAvail,s.prevStart,s.prevEnd,'leads')}),sparkHost);
@@ -642,11 +647,20 @@ dash.draw('cards',box=>{
     el('div',{class:'val num',text:fN(s.negocios)}),el('div',{class:'aux'},el('b',{class:'num',text:n?fP(s.negocios/n):'—'}),' dos leads da seleção'),
     el('div',{class:'delta',text:deltaTxt(s.negocios,s.prevNegocios,s.prevAvail,s.prevStart,s.prevEnd,'negócios')}));
   mount(box,c1,c2,c3,c4,c5,c6);
+  const rangePrev=s.prevAvail?fD(s.prevStart)+' a '+fD(s.prevEnd):'';
+  const dv=(cur,prev)=>!s.prevAvail?'Sem período anterior equivalente na base.':(prev===0?'Período anterior ('+rangePrev+') sem registros: não há variação percentual.':'Variação = ('+fN(cur)+' − '+fN(prev)+') ÷ '+fN(prev)+' = '+fS((cur-prev)/prev)+' (período anterior de mesma duração: '+rangePrev+').');
+  [[c1,'Total de leads = leads criados no CRM em '+ctxTxt()+': '+fN(n)+'.\n'+dv(n,s.prevLeads)+'\nO minigráfico mostra os leads por mês da unidade (todos os meses).'],
+   [c2,dom?'Faixa com mais leads entre as que têm valor informado: '+fxl(dom.faixa)+', com '+fN(dom.leads)+' leads.\nPercentual = '+ratioTxt(dom.leads,n)+' (denominador: todos os leads da seleção, inclusive os sem valor).':'Sem leads com valor informado na seleção.'],
+   [c3,'Taxa de avanço = '+ratioTxt(s.avancaram,n)+'.\n'+AV_DEF],
+   [c4,'Taxa de descarte = '+ratioTxt(s.descartados,n)+'.\n'+DS_DEF+'\nDescarte de lead que entrou em outro mês não conta.'],
+   [c5,'Fora do mapa = '+ratioTxt(s.fora,n)+'.\nBairro de interesse fora do mapa de foco e atuação da unidade. Foco: '+fN(s.foco)+', atuação: '+fN(s.atuacao)+', sem bairro: '+fN(s.semBairro)+'.'],
+   [c6,'Negócios realizados dos leads criados no período: '+fN(s.negocios)+' ('+ratioTxt(s.negocios,n)+' dos leads).\n'+dv(s.negocios,s.prevNegocios)]
+  ].forEach(x=>{x[0].setAttribute('tabindex','0');x[0].setAttribute('data-tip',x[1]);});
   if(pm.status==='ok')try{sparkline(sparkHost,pm.data,'#FFFFFF');}catch(e){console.error(e);}
 });
 
 /* ---------- Matriz de calor: faixa × mês ---------- */
-dash.draw('seg_hm',box=>mount(box,seg([{v:'vol',t:'Volume de leads'},{v:'pct',t:'Participação %'},{v:'var',t:'Variação mensal'}],UI.hm,v=>{UI.hm=v;})));
+dash.draw('seg_hm',box=>mount(box,seg([{v:'vol',t:'Volume de leads',tip:'Quantidade de leads de cada faixa em cada mês.'},{v:'pct',t:'Participação %',tip:'Leads da faixa ÷ total de leads do mês.'},{v:'var',t:'Variação mensal',tip:'Variação da faixa em relação ao mês anterior: (mês − mês anterior) ÷ mês anterior.'}],UI.hm,v=>{UI.hm=v;})));
 dash.draw('hm_mes',box=>{
   const g=dash.data('porMes');if(g.status!=='ok'){mount(box,empty('Carregando…'));return;}
   const rows=g.data,p=P(),mk=rows.map(r=>r.mes),total=sm(rows,'leads');
@@ -658,10 +672,10 @@ dash.draw('hm_mes',box=>{
   for(let ki=0;ki<6;ki++)for(let mi=0;mi<rows.length;mi++){const c=cellv(ki,mi);
     if(ki<5){maxVol=Math.max(maxVol,c.v);maxPct=Math.max(maxPct,c.pct||0);}else{maxSv=Math.max(maxSv,c.v);maxSvP=Math.max(maxSvP,c.pct||0);}}
   const tipFor=(ki,mi)=>{const c=cellv(ki,mi);return fxl(FX[ki])+' · '+fM(mk[mi])+(PARTIAL[mk[mi]]?' ('+PARTIAL[mk[mi]]+')':'')+
-    '\nLeads: '+fN(c.v)+'\nParticipação no mês: '+fP(c.pct)+'\nVariação vs. mês anterior: '+varTxt(c.var);};
-  const head=el('tr',null,el('th',{class:'rh',scope:'col',text:'Faixa de preço'}),
+    '\nLeads: '+fN(c.v)+' (contagem de leads da faixa criados no mês)\nParticipação no mês: '+ratioTxt(c.v,Tm[mi])+' (leads da faixa ÷ total de leads do mês)\nVariação vs. mês anterior: '+(mi>0?'('+fN(c.v)+' − '+fN(V[ki][mi-1])+') ÷ '+fN(V[ki][mi-1])+' → ':'')+varTxt(c.var);};
+  const head=el('tr',null,tipped(el('th',{class:'rh',scope:'col',text:'Faixa de preço'}),'Faixa de preço = valor do imóvel registrado no CRM (não é renda nem orçamento do cliente).'),
     mk.map(m=>el('th',{scope:'col',class:hl&&sel.includes(m)?'sel':'','data-tip':fMl(m)+(PARTIAL[m]?' — '+PARTIAL[m]:'')+(hl&&sel.includes(m)?'\nMês dentro do período selecionado':''),tabindex:'0'},fM(m)+(PARTIAL[m]?'*':''))),
-    el('th',{scope:'col',text:'Total'}));
+    tipped(el('th',{scope:'col',text:'Total'}),'Total do histórico: soma dos meses da faixa.'));
   const body=[];
   for(let ki=0;ki<6;ki++){
     if(ki===5)body.push(el('tr',{class:'gap'},el('th',{class:'rh'}),mk.map(()=>el('td')),el('td')));
@@ -672,13 +686,13 @@ dash.draw('hm_mes',box=>{
         else{txt=fS(c.var);const t=Math.min(Math.abs(c.var),1);sty=c.var>0?mixRed(t):c.var<0?mixInk(t):ZERO;if(ki===5&&c.var!==0)sty=c.var>0?mixGray(t):mixGray(t);}}
       return hcell(txt,sty,tipFor(ki,mi));});
     const tc=mode==='vol'?fN(Fk[ki]):mode==='pct'?fP(total?Fk[ki]/total:null):'—';
-    body.push(el('tr',{class:ki===5?'sv':''},el('th',{class:'rh',scope:'row',text:FXL[ki]}),cells,
-      hcell(tc,null,fxl(FX[ki])+' · histórico\nLeads: '+fN(Fk[ki])+'\nParticipação no histórico: '+fP(total?Fk[ki]/total:null),'tot')));
+    body.push(el('tr',{class:ki===5?'sv':''},tipped(el('th',{class:'rh',scope:'row',text:FXL[ki]}),'Faixa "'+FXL[ki]+'": leads cujo valor do imóvel registrado no CRM está nessa faixa. Total da faixa no histórico: '+fN(Fk[ki])+' leads.'),cells,
+      hcell(tc,null,fxl(FX[ki])+' · histórico\nLeads: '+fN(Fk[ki])+'\nParticipação no histórico: '+ratioTxt(Fk[ki],total)+' (leads da faixa ÷ total de leads do histórico)','tot')));
   }
   body.push(el('tr',{class:'gap'},el('th',{class:'rh'}),mk.map(()=>el('td')),el('td')));
-  body.push(el('tr',null,el('th',{class:'rh',scope:'row',text:'Total do mês'}),
+  body.push(el('tr',null,tipped(el('th',{class:'rh',scope:'row',text:'Total do mês'}),'Total do mês = soma de todas as faixas, inclusive "Sem valor informado".'),
     mk.map((m,mi)=>{const v=mi===0?null:varOf(Tm[mi],Tm[mi-1]);const txt=mode==='vol'?fN(Tm[mi]):mode==='pct'?(Tm[mi]?'100,0%':'—'):(v==null?'—':v==='new'?'Nova':v==='none'?'—':fS(v));
-      return hcell(txt,null,fM(m)+(PARTIAL[m]?' ('+PARTIAL[m]+')':'')+'\nLeads no mês: '+fN(Tm[mi])+'\nVariação vs. mês anterior: '+varTxt(v),'tot');}),
+      return hcell(txt,null,fM(m)+(PARTIAL[m]?' ('+PARTIAL[m]+')':'')+'\nLeads no mês: '+fN(Tm[mi])+' (soma das 6 linhas)\nVariação vs. mês anterior: '+(mi>0?'('+fN(Tm[mi])+' − '+fN(Tm[mi-1])+') ÷ '+fN(Tm[mi-1])+' → ':'')+varTxt(v),'tot');}),
     hcell(mode==='vol'?fN(total):mode==='pct'?'100,0%':'—',null,'Total do histórico: '+fN(total)+' leads','tot')));
   mount(box,el('table',{class:'hm',role:'table','aria-label':'Matriz de calor de leads por faixa de preço e mês'},el('thead',null,head),el('tbody',null,body)));
 });
@@ -691,7 +705,7 @@ dash.draw('lg_mes',box=>{
 });
 
 /* ---------- Distribuição por faixa ---------- */
-dash.draw('seg_faixa',box=>mount(box,seg([{v:'dem',t:'Por demanda'},{v:'preco',t:'Por faixa de preço'}],UI.faixaSort,v=>{UI.faixaSort=v;})));
+dash.draw('seg_faixa',box=>mount(box,seg([{v:'dem',t:'Por demanda',tip:'Ordena as faixas com valor informado da que mais gera leads para a que menos gera.'},{v:'preco',t:'Por faixa de preço',tip:'Ordena do menor para o maior valor de imóvel.'}],UI.faixaSort,v=>{UI.faixaSort=v;})));
 dash.draw('d_faixa',box=>{
   const g=dash.data('faixaResumo');if(g.status!=='ok'){mount(box,empty('Carregando…'));return;}
   const rows=g.data,N=sm(rows,'leads');if(!N){mount(box,empty('Sem leads na seleção.'));return;}
@@ -702,7 +716,7 @@ dash.draw('d_faixa',box=>{
   const row=(r,color,cls)=>{const b=el('div',{class:'brow '+(cls||''),tabindex:'0'},el('div',{class:'nm',text:fxl(r.faixa)}),
     el('div',{class:'tr'},el('span',{style:{width:(r.leads/mx*100)+'%',background:color}})),
     el('div',{class:'vl'},fN(r.leads),el('small',{text:fP(r.pct)})));
-    return tipped(b,fxl(r.faixa)+'\nLeads: '+fN(r.leads)+' ('+fP(r.pct)+' do total)\nTaxa de avanço: '+fP(r.taxaAvanco)+'\nTaxa de descarte: '+fP(r.taxaDescarte)+'\nNegócios: '+fN(r.negocios));};
+    return tipped(b,fxl(r.faixa)+'\nLeads: '+fN(r.leads)+'\nParticipação = '+ratioTxt(r.leads,N)+' (leads da faixa ÷ total de leads da seleção)\nTaxa de avanço = '+rateTxt(r,'taxaAvanco',AV_DEF)+'\nTaxa de descarte = '+rateTxt(r,'taxaDescarte',DS_DEF)+'\nNegócios: '+fN(r.negocios)+' (dos leads da faixa)');};
   mount(box,valid.map(r=>row(r,(domName&&r.faixa===domName.faixa&&r.leads>0)?RED:INK)),sv?row(sv,GRAYN,'sep'):null);
 });
 
@@ -722,7 +736,7 @@ dash.draw('ln_mes',box=>{
   svg.append('path').datum(rows).attr('d',d3.area().x(r=>x(r.mes)).y0(H-m.b).y1(r=>y(r.leads))).attr('fill','rgba(255,68,65,.10)');
   svg.append('path').datum(rows).attr('d',d3.line().x(r=>x(r.mes)).y(r=>y(r.leads))).attr('fill','none').attr('stroke',RED).attr('stroke-width',2.5).attr('stroke-linejoin','round');
   const dots=svg.append('g').selectAll('circle').data(rows).join('circle').attr('cx',r=>x(r.mes)).attr('cy',r=>y(r.leads)).attr('r',4.5).attr('fill',r=>PARTIAL[r.mes]?'#fff':RED).attr('stroke',RED).attr('stroke-width',2).attr('tabindex',0)
-    .attr('data-tip',(r,i)=>fMl(r.mes)+(PARTIAL[r.mes]?' ('+PARTIAL[r.mes]+')':'')+'\nLeads: '+fN(r.leads)+'\nVariação vs. mês anterior: '+varTxt(i===0?null:varOf(r.leads,rows[i-1].leads)))
+    .attr('data-tip',(r,i)=>fMl(r.mes)+(PARTIAL[r.mes]?' ('+PARTIAL[r.mes]+')':'')+'\nLeads: '+fN(r.leads)+' (contagem de leads criados no mês, na unidade selecionada)\nVariação vs. mês anterior: '+(i>0?'('+fN(r.leads)+' − '+fN(rows[i-1].leads)+') ÷ '+fN(rows[i-1].leads)+' → ':'')+varTxt(i===0?null:varOf(r.leads,rows[i-1].leads)))
     .attr('aria-label',(r,i)=>fM(r.mes)+': '+r.leads+' leads');
   svg.append('g').selectAll('text').data(rows).join('text').attr('x',r=>x(r.mes)).attr('y',r=>y(r.leads)-10).attr('text-anchor','middle').attr('font-size',11).attr('font-weight',600).attr('fill',INK).text(r=>fN(r.leads));
 });
@@ -731,7 +745,7 @@ dash.draw('ln_stats',box=>{
   const rows=g.data,tot=sm(rows,'leads');if(!tot){mount(box);return;}
   const p=P(),mk=rows.map(r=>r.mes),a=p.a.slice(0,7),b=p.b.slice(0,7),one=a===b?mk.indexOf(a):-1;
   const st=(v,l,tip)=>{const d=el('div',{class:'stat'},el('b',{class:'num',text:v}),el('span',{text:l}));return tip?tipped(d,tip):d;};
-  const out=[st(fN(Math.round(tot/rows.length)),'Média mensal','Média dos '+rows.length+' meses do histórico ('+fN(tot)+' ÷ '+rows.length+'). Inclui o mês parcial.'),st(fN(tot),'Total do histórico')];
+  const out=[st(fN(Math.round(tot/rows.length)),'Média mensal','Média dos '+rows.length+' meses do histórico ('+fN(tot)+' ÷ '+rows.length+'). Inclui o mês parcial.'),st(fN(tot),'Total do histórico','Soma dos leads de todos os meses da unidade selecionada (inclui o mês parcial).')];
   if(one>=0){const cur=rows[one].leads,v=one===0?null:varOf(cur,rows[one-1].leads);
     out.push(st(fN(cur),fM(mk[one])+(PARTIAL[mk[one]]?' (parcial)':''),'Total do mês de '+fMl(mk[one])+' para a unidade selecionada (mês inteiro, não só o intervalo de datas).'));
     out.push(st(v==null?'—':typeof v==='string'?'Nova':fS(v),'vs. mês anterior',varTxt(v)+(PARTIAL[mk[one]]?'\nAtenção: comparação com mês parcial.':'')));}
@@ -741,22 +755,83 @@ dash.draw('ln_stats',box=>{
 /* ---------- Tabelas executivas (genérico) ---------- */
 function toggleSort(state,k,txt){if(state.k===k)state.d=-state.d;else{state.k=k;state.d=txt?1:-1;}dash.refresh();}
 function sorted(rows,s){return rows.slice().sort((a,b)=>{const x=a[s.k],y=b[s.k];const c=(typeof x==='string'||typeof y==='string')?String(x).localeCompare(String(y),'pt-BR'):((x||0)-(y||0));return c*s.d;});}
+
+/* ---------- Racional (tooltips) ---------- */
+const ctxTxt=()=>{const p=P();return (p.u==='Todas'?'todas as unidades':p.u)+', de '+fD(p.a)+' a '+fD(p.b)+' (data de inclusão do lead)';};
+const ratioTxt=(n,d)=>fN(n)+' ÷ '+fN(d)+' = '+fP(d?n/d:null);
+const Lr=r=>r.leads!=null?r.leads:(r.total!=null?r.total:0);
+const FKL={};FK.forEach((k,i)=>{FKL[k]=FXL[i];});
+const CANAL_DEF={'Grupo ZAP (Canal Pro)':'mídias GrupoZapLais e Grupo OLX','Imovelweb':'mídias ImovelWebLais e Imóvel Web','Chaves na Mão':'mídias do portal Chaves na Mão','Meta':'formulários e anúncios do Facebook e Instagram (Facebook-Forms, FacebookAdsLais, InstagramAdsLais)','Site':'site, WhatsApp, e-mail do site e landing pages','Placa':'leads vindos das placas dos imóveis','Indicação':'indicações, Instagram do Hermano e captação ativa','Outros':'demais mídias (WImóveis, Loja, Ações externas, etc.)'};
+const rateTxt=(r,k,def)=>{const L=Lr(r),n=Math.round((r[k]||0)*L);return ratioTxt(n,L)+'\n'+def;};
+const AV_DEF='Avançaram = leads cuja fase atual é Agendamento, Visita, Proposta ou Negócio.';
+const DS_DEF='Descartados = leads descartados no mesmo mês em que entraram (a exportação não traz a data do descarte; usa-se a data da última interação).';
+const WHY={
+  leads:r=>'Leads criados (data de inclusão no CRM) que se enquadram nesta linha: '+fN(r.leads)+'.\nEscopo: '+ctxTxt()+'.',
+  total:r=>'Leads: '+fN(r.total)+' (soma das 5 faixas de preço + "Sem valor").\nEscopo: '+ctxTxt()+'.',
+  pct:(r,o)=>'Participação = '+ratioTxt(Lr(r),o.N)+'\n(leads desta linha ÷ total de leads da seleção).',
+  pctClasse:(r,o)=>'% da classe = '+ratioTxt(r.leads,o.N)+'\n(leads desta linha ÷ total de leads da classe selecionada).',
+  pctCanal:r=>{const den=r.pctCanal>0?Math.round(r.leads/r.pctCanal):0;return '% do canal = '+ratioTxt(r.leads,den)+'\n(leads do canal nesta classe ÷ total de leads do canal).';},
+  taxaAvanco:r=>'Taxa de avanço = '+rateTxt(r,'taxaAvanco',AV_DEF),
+  taxaDescarte:r=>'Taxa de descarte = '+rateTxt(r,'taxaDescarte',DS_DEF),
+  negocios:r=>'Negócios realizados dos leads desta linha: '+fN(r.negocios)+'.\nContam os leads criados no período; a data do negócio não filtra.',
+  taxaNeg:r=>'Negócios ÷ leads = '+ratioTxt(r.negocios,r.leads)+'.',
+  alertas:r=>fN(r.alertas)+' lead(s) com valor do imóvel acima de R$ 10 milhões.\nSão registros para conferência no CRM, não erros confirmados.',
+  pctSemValor:r=>'Sem valor (%) = '+ratioTxt(r.semvalor,r.total)+'\n(leads sem valor de imóvel registrado ÷ leads do canal).',
+  pctFora:r=>'% fora do mapa = '+ratioTxt(r.fora!=null?r.fora:Math.round((r.pctFora||0)*r.leads),r.total!=null?r.total:r.leads)+'\n(leads com bairro fora do mapa de foco e atuação da unidade ÷ leads da linha).',
+  pctFoco:r=>'% foco = '+ratioTxt(Math.round(r.pctFoco*r.leads),r.leads)+'\n(leads com bairro de interesse foco ÷ leads da unidade).',
+  pctAtuacao:r=>'% atuação = '+ratioTxt(Math.round(r.pctAtuacao*r.leads),r.leads)+'\n(leads com bairro de atuação ÷ leads da unidade).',
+  pctSem:r=>'% sem bairro = '+ratioTxt(Math.round(r.pctSem*r.leads),r.leads)+'\n(leads sem bairro de interesse informado ÷ leads da unidade).',
+  solo:r=>'Leads cujo carrinho de interesse tem somente este imóvel: '+fN(r.solo)+' de '+fN(r.leads)+'.\nÉ a origem mais direta, mas não prova que o lead veio do anúncio.',
+  visitas:r=>'Leads com visita registrada para este imóvel: '+fN(r.visitas)+'.',
+  propostas:r=>'Leads com proposta registrada para este imóvel: '+fN(r.propostas)+'.',
+  avancaram:r=>'Leads que avançaram: '+fN(r.avancaram)+' de '+fN(r.leads)+'.\n'+AV_DEF,
+  descartados:r=>'Leads descartados no mês de entrada: '+fN(r.descartados)+' de '+fN(r.leads)+'.\n'+DS_DEF,
+  valorMediano:r=>'Mediana do valor do imóvel dos leads com este imóvel no carrinho (só valores acima de zero). Metade dos leads fica abaixo, metade acima.',
+  ticket:r=>'Ticket médio = média do valor do imóvel de '+fN(r.nValor)+' leads com valor informado.\n'+fN(r.excluidos)+' registro(s) acima de R$ 10 mi ficam fora para não distorcer a média.',
+  tendencia:r=>'Tendência = leads de set–nov ('+fN(r.sn)+') ÷ leads de jun–ago ('+fN(r.ja)+') − 1 = '+fS(r.tendencia)+'.\nUsa todo o histórico da unidade e ignora o filtro de datas.',
+  canal:r=>'Canal "'+r.canal+'": '+(CANAL_DEF[r.canal]||'agrupamento de mídias do CRM')+'.',
+  nome:r=>'Faixa de preço = valor do imóvel registrado no CRM (não é renda nem orçamento do cliente). "Sem valor informado" = valor zero.',
+  bairro:r=>'Bairro de interesse informado pelo lead no CRM.'+(r.unidade?'\nUnidade predominante: '+r.unidade+'.':''),
+  imovel:r=>'Código do imóvel no CRM, presente no carrinho de interesse dos leads. Um lead pode ter vários imóveis.',
+  unidade:r=>'Unidade do CRM (sem Lançamentos). Em "Unidade predominante", é a unidade que mais aparece nos leads deste item.',
+  mes:r=>'Mês de criação (inclusão) dos leads.',
+  midia:r=>'Mídia de origem registrada no CRM. Os canais agrupam várias mídias.',
+  codigo:r=>'Código do lead no CRM. Registro com valor acima de R$ 10 mi, listado para conferência.',
+  data:r=>'Data de inclusão do lead no CRM.',
+  valor:r=>'Valor do imóvel registrado para o lead. Acima de R$ 10 milhões: confira no CRM (pode ser cadastro incorreto ou imóvel fora do padrão).',
+  fase:r=>'Fase atual do lead no funil do CRM.'
+};
+['foco','atuacao','fora','sem'].forEach(k=>{const nm={foco:'bairro foco',atuacao:'bairro de atuação',fora:'bairro fora do mapa',sem:'bairro não informado'}[k];
+  WHY[k]=r=>'Leads desta linha com '+nm+': '+fN(r[k])+' de '+fN(r.total)+' ('+fP(r.total?r[k]/r.total:null)+').';});
+FK.forEach(k=>{WHY[k]=r=>'Leads desta linha com valor do imóvel em "'+FKL[k]+'": '+fN(r[k])+' de '+fN(Lr(r))+' ('+fP(Lr(r)?r[k]/Lr(r):null)+').';});
+const HEAD={leads:'Leads criados (data de inclusão) na seleção.',total:'Total de leads (5 faixas + sem valor).',pct:'Leads da linha ÷ total de leads da seleção.',pctClasse:'Leads da linha ÷ total de leads da classe.',pctCanal:'Leads da linha na classe ÷ total de leads do canal.',
+  taxaAvanco:'Leads em Agendamento, Visita, Proposta ou Negócio ÷ leads da linha.',taxaDescarte:'Leads descartados no mês de entrada ÷ leads da linha.',negocios:'Negócios realizados dos leads da linha.',taxaNeg:'Negócios ÷ leads da linha.',
+  alertas:'Leads com valor do imóvel acima de R$ 10 mi (para conferência).',pctSemValor:'Leads sem valor de imóvel ÷ leads do canal.',pctFora:'Leads fora do mapa ÷ leads da linha.',pctFoco:'Leads em bairro foco ÷ leads da unidade.',pctAtuacao:'Leads em bairro de atuação ÷ leads da unidade.',pctSem:'Leads sem bairro ÷ leads da unidade.',
+  solo:'Leads cujo carrinho tem só este imóvel.',visitas:'Leads com visita neste imóvel.',propostas:'Leads com proposta neste imóvel.',avancaram:'Leads que avançaram (Agendamento, Visita, Proposta ou Negócio).',descartados:'Leads descartados no mês em que entraram.',valorMediano:'Mediana do valor do imóvel dos leads (valores acima de zero).',
+  ticket:'Média do valor do imóvel dos leads com valor informado, sem registros acima de R$ 10 mi.',tendencia:'Leads set–nov ÷ leads jun–ago − 1 (todo o histórico).',foco:'Leads com bairro foco.',atuacao:'Leads com bairro de atuação.',fora:'Leads com bairro fora do mapa.',sem:'Leads sem bairro informado.',
+  canal:'Canal de aquisição (agrupa mídias do CRM).',nome:'Faixa de preço (valor do imóvel no CRM).',bairro:'Bairro de interesse do lead.',imovel:'Código do imóvel no CRM.',unidade:'Unidade do CRM.',mes:'Mês de criação do lead.',midia:'Mídia de origem no CRM.',codigo:'Código do lead.',data:'Data de inclusão do lead.',valor:'Valor do imóvel registrado.',fase:'Fase atual do lead.'};
+FK.forEach(k=>{HEAD[k]='Leads com valor do imóvel em "'+FKL[k]+'".';});
+
 function dataTable(o){
   const {cols,rows,total,sort,key}=o;
   const maxes={};cols.forEach(c=>{if(c.bar==='max')maxes[c.k]=Math.max(1,...rows.map(r=>+r[c.k]||0));});
   const th=cols.map((c,i)=>{const act=sort&&sort.k===c.k;
     const lab=c.sortable===false?c.label:el('button',{type:'button',class:'th-btn',onclick:()=>toggleSort(sort,c.k,i===0||c.txt),'aria-label':'Ordenar por '+c.label},c.label,el('span',{class:'arr','aria-hidden':'true',text:act?(sort.d>0?'▲':'▼'):'↕'}));
-    return el('th',{scope:'col',class:c.txt||i===0?'txt':'','aria-sort':c.sortable===false?null:(act?(sort.d>0?'ascending':'descending'):'none'),'data-tip':c.tip||null},lab);});
-  const cell=(c,r,i)=>{const v=c.fmt?c.fmt(r[c.k],r):r[c.k];return el('td',{class:c.txt?'txt':null},v);};
+    return el('th',{scope:'col',tabindex:'0',class:c.txt||i===0?'txt':'','aria-sort':c.sortable===false?null:(act?(sort.d>0?'ascending':'descending'):'none'),'data-tip':c.label+'\n'+(c.tip||HEAD[c.k]||'Coluna da tabela.')},lab);});
+  const nm=r=>String(r[cols[0].k]);
+  const plain=(c,r)=>{const v=c.fmt?c.fmt(r[c.k],r):r[c.k];return (v&&v.nodeType)?v.textContent:String(v==null?'—':v);};
+  const whyOf=(c,r)=>{let t='';try{const f=c.why||WHY[c.k];t=f?f(r,o):'';}catch(e){t='';}return t||(c.tip||HEAD[c.k]||'');};
+  const tipText=(c,r,tot)=>(tot?'Total da seleção — ':nm(r)+' — ')+c.label+': '+plain(c,r)+'\n'+whyOf(c,r);
+  const cell=(c,r,i)=>{const v=c.fmt?c.fmt(r[c.k],r):r[c.k];const t=tipText(c,r,false);return el('td',{class:c.txt?'txt':null,tabindex:'0','data-tip':t},v);};
   const tr=r=>el('tr',{class:o.isSel&&o.isSel(r)?'sel':null},cols.map((c,i)=>cell(c,r,i)));
   return el('div',{class:'tbl-wrap'+(o.fit?' nomax':'')},el('table',{class:'t'+(o.fit?' fit':'')},el('thead',null,el('tr',null,th)),el('tbody',null,rows.map(tr)),
-    total?el('tfoot',null,el('tr',null,cols.map((c,i)=>el('td',{class:c.txt||i===0?'txt':''},total[c.k]!=null?(c.fmt?c.fmt(total[c.k],total):total[c.k]):'')))):null));
+    total?el('tfoot',null,el('tr',null,cols.map((c,i)=>el('td',{class:c.txt||i===0?'txt':'',tabindex:'0','data-tip':tipText(c,total,true)},total[c.k]!=null?(c.fmt?c.fmt(total[c.k],total):total[c.k]):'')))):null));
 }
 const fRate=x=>fP(x),fInt=x=>fN(x);
 const FXS=['Até 400 mil','400–800 mil','800 mil–1,5 mi','1,5–2 mi','Acima de 2 mi','Sem valor'];
 
 /* ---------- Matriz de calor: canal × faixa ---------- */
-dash.draw('seg_ch',box=>mount(box,seg([{v:'abs',t:'Quantidade'},{v:'row',t:'% dentro do canal'},{v:'col',t:'% dentro da faixa'}],UI.ch,v=>{UI.ch=v;})));
+dash.draw('seg_ch',box=>mount(box,seg([{v:'abs',t:'Quantidade',tip:'Quantidade de leads de cada canal em cada faixa.'},{v:'row',t:'% dentro do canal',tip:'Cada célula = leads da faixa ÷ total do canal (cada linha soma 100%).'},{v:'col',t:'% dentro da faixa',tip:'Cada célula = leads do canal ÷ total da faixa (cada coluna soma 100%).'}],UI.ch,v=>{UI.ch=v;})));
 dash.draw('hm_canal',box=>{
   const g=dash.data('canalFaixa');if(g.status!=='ok'){mount(box,empty('Carregando…'));return;}
   const all=g.data,tot=all.find(r=>r.canal==='Total'),rows=all.filter(r=>r.canal!=='Total');
@@ -768,14 +843,14 @@ dash.draw('hm_canal',box=>{
   let mxV=0,mxS=0;rows.forEach(r=>{for(let ki=0;ki<6;ki++){const v=cv(r,ki)||0;if(ki<5)mxV=Math.max(mxV,v);else mxS=Math.max(mxS,v);}});
   const expl={abs:'Quantidade absoluta de leads.',row:'Participação dentro do canal: leads da faixa ÷ total de leads do canal (cada linha soma 100%).',col:'Participação dentro da faixa: leads do canal ÷ total de leads da faixa (cada coluna soma 100%).'}[mode];
   const fmt=(v)=>v==null?'—':mode==='abs'?fN(v):fP(v);
-  const head=el('tr',null,el('th',{class:'rh',scope:'col',text:'Canal'}),FXL.map((l,i)=>el('th',{scope:'col',text:l.replace(' informado','')})),el('th',{scope:'col',text:'Total'}));
+  const head=el('tr',null,tipped(el('th',{class:'rh',scope:'col',text:'Canal'}),'Canal de aquisição: agrupa mídias do CRM.'),FXL.map((l,i)=>tipped(el('th',{scope:'col',text:l.replace(' informado','')}),'Leads com valor do imóvel em "'+l+'". Total da faixa na seleção: '+fN(tot[FK[i]])+' leads.')),tipped(el('th',{scope:'col',text:'Total'}),'Total de leads do canal (soma das faixas e do "Sem valor").'));
   const body=rows.map(r=>{
     const cells=FK.map((k,ki)=>{const v=cv(r,ki);const t=v==null?0:v/((ki<5?mxV:mxS)||1);const sty=!v?ZERO:(ki<5?mixRed(t):mixGray(t));
-      return hcell(fmt(v),sty,r.canal+' · '+fxl(FX[ki])+'\nLeads: '+fN(val(r,ki))+'\n% dentro do canal: '+fP(r.total?val(r,ki)/r.total:null)+'\n% dentro da faixa: '+fP(tot[k]?val(r,ki)/tot[k]:null)+'\n'+expl);});
+      return hcell(fmt(v),sty,r.canal+' · '+fxl(FX[ki])+'\nLeads: '+fN(val(r,ki))+'\n% dentro do canal: '+ratioTxt(val(r,ki),r.total)+'\n% dentro da faixa: '+ratioTxt(val(r,ki),tot[k])+'\nModo atual: '+expl);});
     const tc=mode==='abs'?fN(r.total):mode==='row'?'100,0%':fP(N?r.total/N:null);
-    return el('tr',null,el('th',{class:'rh',scope:'row',text:r.canal}),cells,hcell(tc,null,r.canal+'\nTotal de leads: '+fN(r.total)+' ('+fP(N?r.total/N:null)+' do total)','tot'));});
+    return el('tr',null,tipped(el('th',{class:'rh',scope:'row',text:r.canal}),'Canal "'+r.canal+'": '+(CANAL_DEF[r.canal]||'agrupamento de mídias do CRM')+'. Total do canal: '+fN(r.total)+' leads.'),cells,hcell(tc,null,r.canal+'\nTotal de leads: '+fN(r.total)+' ('+fP(N?r.total/N:null)+' do total)','tot'));});
   body.push(el('tr',{class:'gap'},el('th',{class:'rh'}),FK.map(()=>el('td')),el('td')));
-  body.push(el('tr',null,el('th',{class:'rh',scope:'row',text:'Total'}),FK.map((k,ki)=>hcell(mode==='abs'?fN(tot[k]):mode==='row'?fP(N?tot[k]/N:null):'100,0%',null,fxl(FX[ki])+'\nTotal de leads: '+fN(tot[k]),'tot')),hcell(mode==='col'?'100,0%':mode==='row'?'100,0%':fN(N),null,'Total de leads da seleção: '+fN(N),'tot')));
+  body.push(el('tr',null,tipped(el('th',{class:'rh',scope:'row',text:'Total'}),'Total de todos os canais na seleção.'),FK.map((k,ki)=>hcell(mode==='abs'?fN(tot[k]):mode==='row'?fP(N?tot[k]/N:null):'100,0%',null,fxl(FX[ki])+'\nTotal de leads: '+fN(tot[k]),'tot')),hcell(mode==='col'?'100,0%':mode==='row'?'100,0%':fN(N),null,'Total de leads da seleção: '+fN(N),'tot')));
   mount(box,el('table',{class:'hm','aria-label':'Matriz de calor de leads por canal e faixa de preço'},el('thead',null,head),el('tbody',null,body)));
   box.setAttribute('data-explain',expl);
 });
@@ -792,7 +867,7 @@ dash.draw('tb_canal',box=>{
     {k:'taxaAvanco',label:'Taxa avanço',fmt:fRate,bar:'k',tip:'Fase atual em Agendamento, Visita, Proposta ou Negócio ÷ leads do canal'},
     {k:'taxaDescarte',label:'Taxa descarte',fmt:fRate,bar:'k',tip:'Leads do canal descartados no mesmo mês em que entraram ÷ leads do canal'},
     {k:'negocios',label:'Negócios',fmt:fInt},{k:'alertas',label:'Valor > R$ 10 mi',fmt:fInt,tip:'Registros para conferência'},{k:'pctSemValor',label:'Sem valor (%)',fmt:fRate,bar:'k',tip:'Leads sem valor informado ÷ leads do canal'}]);
-  mount(box,dataTable({cols,rows:sorted(rows,UI.sort.canal),total:tot,sort:UI.sort.canal,fit:true}),el('p',{class:'note',text:'A linha Total não entra na ordenação nem nos rankings. Colunas com ↕ são ordenáveis.'}));
+  mount(box,dataTable({cols,rows:sorted(rows,UI.sort.canal),total:tot,sort:UI.sort.canal,fit:true,N:tot.total}),el('p',{class:'note',text:'A linha Total não entra na ordenação nem nos rankings. Colunas com ↕ são ordenáveis.'}));
 });
 
 /* ---------- Desempenho comercial por faixa ---------- */
@@ -804,7 +879,7 @@ dash.draw('tb_faixa',box=>{
     {k:'taxaAvanco',label:'Taxa de avanço',fmt:fRate,bar:'k'},{k:'taxaDescarte',label:'Taxa de descarte',fmt:fRate,bar:'k'},{k:'negocios',label:'Negócios',fmt:fInt,bar:'max'},
     {k:'taxaNeg',label:'Negócios ÷ leads',fmt:x=>x==null?'—':fP(x),bar:'k',tip:'Negócios realizados ÷ leads da faixa. Sem leads: —'}];
   const total={nome:'Total',leads:s.leads,pct:1,taxaAvanco:s.avancaram/s.leads,taxaDescarte:s.descartados/s.leads,negocios:s.negocios,taxaNeg:s.negocios/s.leads};
-  mount(box,dataTable({cols,rows:sorted(rows,UI.sort.faixa),total,sort:UI.sort.faixa}),el('p',{class:'note',text:'Os negócios pertencem aos leads da seleção; o filtro de datas usa a data de criação do lead.'}));
+  mount(box,dataTable({cols,rows:sorted(rows,UI.sort.faixa),total,sort:UI.sort.faixa,N:s.leads}),el('p',{class:'note',text:'Os negócios pertencem aos leads da seleção; o filtro de datas usa a data de criação do lead.'}));
 });
 dash.draw('meta_faixa',box=>{
   const g=dash.data('faixaResumo');if(g.status!=='ok'){mount(box);return;}
@@ -821,7 +896,7 @@ dash.draw('tr_classe',box=>{
   const sel=dash.params().classe||'',mx=Math.max(1,...rows.map(r=>r.leads));
   mount(box,rows.map(r=>tipped(el('button',{type:'button',class:'brow'+(sel===r.classe?' sel':''),'aria-pressed':String(sel===r.classe),onclick:()=>dash.setParams({classe:sel===r.classe?'':r.classe})},
     el('div',{class:'nm',text:nm[r.classe]}),el('div',{class:'tr'},el('span',{style:{width:(r.leads/mx*100)+'%',background:col[r.classe]}})),el('div',{class:'vl'},fN(r.leads),el('small',{text:fP(r.pct)}))),
-    nm[r.classe]+'\nLeads: '+fN(r.leads)+' ('+fP(r.pct)+')\nTaxa de avanço: '+fP(r.taxaAvanco)+'\nClique para ver os canais e bairros só desta classe')),
+    nm[r.classe]+'\nLeads: '+fN(r.leads)+'\nParticipação = '+ratioTxt(r.leads,N)+' (leads da classe ÷ total de leads da seleção)\nTaxa de avanço = '+rateTxt(r,'taxaAvanco',AV_DEF)+'\nClique para ver os canais e bairros só desta classe')),
     el('p',{class:'note',text:'Clique numa barra para ver, na tabela ao lado, só os leads dessa classe. Clique de novo para voltar à visão geral. Demanda fora do mapa não é tratada como desperdício: pode sinalizar bairros vizinhos com potencial.'}));
 });
 dash.draw('tr_cc',box=>{
@@ -832,10 +907,10 @@ dash.draw('tr_cc',box=>{
     const head=el('div',{class:'sub-h',style:{marginTop:'0'}},el('h3',{text:'Canais · '+nm[cl]}),el('button',{type:'button',class:'btn',onclick:()=>dash.setParams({classe:''})},'Limpar seleção'));
     if(!tot||!tot.leads){mount(box,head,empty('Nenhum lead nessa classe na seleção.'));return;}
     const cols=[{k:'canal',label:'Canal',txt:true,sortable:false},{k:'leads',label:'Leads',fmt:fInt,sortable:false},{k:'pctClasse',label:'% da classe',fmt:fRate,sortable:false,tip:'Leads do canal nesta classe ÷ total de leads da classe'},{k:'pctCanal',label:'% do canal',fmt:fRate,sortable:false,tip:'Leads do canal nesta classe ÷ total de leads do canal'},{k:'taxaAvanco',label:'Taxa avanço',fmt:fRate,sortable:false},{k:'taxaDescarte',label:'Taxa descarte',fmt:fRate,sortable:false},{k:'negocios',label:'Negócios',fmt:fInt,sortable:false}].concat(FK.map((k,i)=>({k,label:FXS[i],fmt:fInt,sortable:false})));
-    const kids=[head,dataTable({cols,rows,total:tot,sort:{k:'',d:1},fit:true})];
+    const kids=[head,dataTable({cols,rows,total:tot,sort:{k:'',d:1},fit:true,N:tot.leads})];
     if(b.status==='ok'&&b.data.length){
       const bc=[{k:'bairro',label:'Bairro',txt:true,sortable:false},{k:'leads',label:'Leads',fmt:fInt,sortable:false},{k:'pctClasse',label:'% da classe',fmt:fRate,sortable:false},{k:'taxaAvanco',label:'Taxa avanço',fmt:fRate,sortable:false}].concat(FK.map((k,i)=>({k,label:FXS[i],fmt:fInt,sortable:false})));
-      kids.push(el('h3',{text:'Principais bairros ('+nm[cl]+')',style:{fontSize:'15px',margin:'16px 0 8px'}}),dataTable({cols:bc,rows:b.data,sort:{k:'',d:1},fit:true}));
+      kids.push(el('h3',{text:'Principais bairros ('+nm[cl]+')',style:{fontSize:'15px',margin:'16px 0 8px'}}),dataTable({cols:bc,rows:b.data,sort:{k:'',d:1},fit:true,N:tot.leads}));
     }
     mount(box,kids);return;
   }
@@ -850,7 +925,7 @@ dash.draw('tr_viz',box=>{
   const rows=g.data.slice(0,10);if(!rows.length){mount(box,empty('Nenhum bairro fora do mapa na seleção.'));return;}
   const mx=Math.max(1,...rows.map(r=>r.total));
   mount(box,rows.map((r,i)=>tipped(el('div',{class:'brow',tabindex:'0'},el('div',{class:'nm',text:r.bairro}),el('div',{class:'tr'},el('span',{style:{width:(r.total/mx*100)+'%',background:i===0?RED:INK}})),el('div',{class:'vl'},fN(r.total),el('small',{text:r.unidade}))),
-    r.bairro+' · '+r.unidade+'\nLeads: '+fN(r.total)+'\n'+FK.map((k,j)=>fxl(FX[j])+': '+fN(r[k])).join('\n'))));
+    r.bairro+' · '+r.unidade+'\nLeads: '+fN(r.total)+' (leads criados na seleção com este bairro de interesse, fora do mapa da unidade)\nPor faixa de valor do imóvel:\n'+FK.map((k,j)=>fxl(FX[j])+': '+fN(r[k])).join('\n'))));
 });
 dash.draw('tr_viz_tbl',box=>{
   const g=dash.data('vizinhos');if(g.status!=='ok'||!g.data.length){mount(box,empty('Sem dados.'));return;}
@@ -866,7 +941,7 @@ dash.draw('im_rank',box=>{
   mount(box,rows.map((r,i)=>tipped(el('button',{type:'button',class:'brow'+(sel===r.imovel?' sel':''),onclick:()=>selectImovel(r.imovel)},
     el('div',{class:'nm',text:'Imóvel '+r.imovel}),el('div',{class:'tr'},el('span',{style:{width:(r.leads/mx*100)+'%',background:i===0?RED:INK}})),
     el('div',{class:'vl'},fN(r.leads),el('small',{text:fN(r.visitas)+' vis. · '+fN(r.propostas)+' prop. · '+fN(r.negocios)+' neg.'}))),
-    'Imóvel '+r.imovel+' (clique para detalhar)\nLeads com o imóvel no carrinho: '+fN(r.leads)+'\nSó ele no carrinho: '+fN(r.solo)+'\nVisitas: '+fN(r.visitas)+' · Propostas: '+fN(r.propostas)+' · Negócios: '+fN(r.negocios)+'\nUnidade: '+r.unidade+' · Canal principal: '+r.canal)),
+    'Imóvel '+r.imovel+' (clique para detalhar)\nLeads com o imóvel no carrinho: '+fN(r.leads)+' (leads criados na seleção que têm este imóvel no carrinho de interesse; um lead pode ter vários)\nSó ele no carrinho: '+fN(r.solo)+' de '+fN(r.leads)+' (carrinho só com este imóvel)'+'\nVisitas: '+fN(r.visitas)+' · Propostas: '+fN(r.propostas)+' · Negócios: '+fN(r.negocios)+'\nUnidade: '+r.unidade+' · Canal principal: '+r.canal)),
     el('p',{class:'note',text:'O gráfico mostra os 10 primeiros; a tabela abaixo traz os 15 primeiros.'}));
 });
 dash.draw('im_table',box=>{
@@ -885,8 +960,9 @@ dash.draw('im_detail',box=>{
   const tot=c.data.find(r=>r.canal==='Total');
   if(!tot){mount(box,el('div',{class:'empty',text:'Nenhum lead com o imóvel '+code+' no período. Imóveis de lançamento e leads de proprietários ficam fora da análise.'}));return;}
   const top=c.data[0];
-  const stat=(v,l)=>el('div',{class:'stat'},el('b',{class:'num',text:fN(v)}),el('span',{text:l}));
-  const tb=(cols,rows,total)=>dataTable({cols,rows,total,sort:{k:'',d:1}});
+  const STIP={'Leads':'Leads criados no período com este imóvel no carrinho de interesse.','Só ele':'Leads cujo carrinho tem somente este imóvel.','Avançaram':AV_DEF,'Descartados no mês de entrada':DS_DEF,'Visitas':'Leads com visita registrada neste imóvel.','Propostas':'Leads com proposta registrada neste imóvel.','Negócios':'Leads com negócio realizado neste imóvel.'};
+  const stat=(v,l)=>tipped(el('div',{class:'stat'},el('b',{class:'num',text:fN(v)}),el('span',{text:l})),l+': '+fN(v)+' de '+fN(tot.leads)+' leads ('+fP(tot.leads?v/tot.leads:null)+').\n'+(STIP[l]||''));
+  const tb=(cols,rows,total)=>dataTable({cols,rows,total,sort:{k:'',d:1},N:tot.leads});
   const base=[{k:'leads',label:'Leads',fmt:fInt,bar:'max',sortable:false},{k:'pct',label:'% dos leads',fmt:fRate,sortable:false},{k:'solo',label:'Só ele',fmt:fInt,sortable:false},{k:'avancaram',label:'Avançaram',fmt:fInt,sortable:false},{k:'descartados',label:'Descartados no mês de entrada',fmt:fInt,sortable:false},{k:'visitas',label:'Visitas',fmt:fInt,sortable:false},{k:'propostas',label:'Propostas',fmt:fInt,sortable:false},{k:'negocios',label:'Negócios',fmt:fInt,sortable:false}];
   const small=[{k:'leads',label:'Leads',fmt:fInt,bar:'max',sortable:false},{k:'avancaram',label:'Avançaram',fmt:fInt,sortable:false},{k:'visitas',label:'Visitas',fmt:fInt,sortable:false}];
   mount(box,el('div',{style:{marginTop:'16px'}},el('h4',{text:'Imóvel '+code}),
@@ -913,7 +989,8 @@ dash.draw('un_table',box=>{
   const tr=x=>{const a=x>0?'▲':x<0?'▼':'=';return el('span',{class:'trend',text:a+' '+fS(x),'data-tip':'Leads de set–nov ÷ leads de jun–ago − 1 (todo o histórico da unidade)'});};
   const cols=[{k:'unidade',label:'Unidade',txt:true},{k:'leads',label:'Leads',fmt:fInt,bar:'max'},{k:'pctFoco',label:'% foco',fmt:fRate,bar:'k'},{k:'pctAtuacao',label:'% atuação',fmt:fRate,bar:'k'},{k:'pctFora',label:'% fora do mapa',fmt:fRate,bar:'k'},{k:'pctSem',label:'% sem bairro',fmt:fRate,bar:'k'},{k:'taxaAvanco',label:'Taxa de avanço',fmt:fRate,bar:'k'},{k:'negocios',label:'Negócios',fmt:fInt,bar:'max'},{k:'ticket',label:'Ticket médio',fmt:x=>x==null?'—':fB(x),tip:'Média do valor do imóvel dos leads gerados na unidade, só leads com valor informado e sem os registros acima de R$ 10 milhões'},{k:'tendencia',label:'Tendência',fmt:tr}];
   const tk=dash.data('ticketUn'),tm={};if(tk.status==='ok')tk.data.forEach(x=>{tm[x.unidade]=x;});
-  const rowsU=g.data.map(r=>Object.assign({},r,{ticket:tm[r.unidade]?tm[r.unidade].ticket:null}));
+  const td=dash.data('tendUn'),tdm={};if(td.status==='ok')td.data.forEach(x=>{tdm[x.unidade]=x;});
+  const rowsU=g.data.map(r=>Object.assign({},r,{ticket:tm[r.unidade]?tm[r.unidade].ticket:null,nValor:tm[r.unidade]?tm[r.unidade].nValor:0,excluidos:tm[r.unidade]?tm[r.unidade].excluidos:0,sn:tdm[r.unidade]?tdm[r.unidade].sn:0,ja:tdm[r.unidade]?tdm[r.unidade].ja:0}));
   mount(box,dataTable({cols,rows:sorted(rowsU,UI.sort.un),sort:UI.sort.un}),el('p',{class:'note',text:'Ticket médio = média do valor do imóvel dos leads gerados na unidade que têm valor informado, no período selecionado. Os registros acima de R$ 10 milhões (para conferência) ficam fora dessa média para não distorcê-la: '+(tk.status==='ok'?tk.data.map(x=>x.unidade+' '+fN(x.excluidos)+' fora, '+fN(x.nValor)+' leads na média').join(' · '):'')+'.'}));
 });
 
@@ -921,7 +998,10 @@ dash.draw('un_table',box=>{
 dash.draw('q_sum',box=>{
   const r=dash.data('resumo');if(r.status!=='ok'||!r.data[0]){mount(box);return;}
   const s=r.data[0],n=s.leads,st=(v,l,x)=>el('div',{class:'stat'},el('b',{class:'num',text:v}),el('span',{text:l}),x?el('div',{class:'note',text:x}):null);
-  mount(box,st(fN(s.semValor),'Leads sem valor informado'),st(n?fP(s.semValor/n):'—','% sem valor','sobre os leads da seleção'),st(fN(s.semBairro),'Leads sem bairro'),st(fN(s.alertas),'Registros para conferência','valor acima de R$ 10 milhões'));
+  mount(box,tipped(st(fN(s.semValor),'Leads sem valor informado'),'Leads criados na seleção sem valor de imóvel registrado (valor zero): '+fN(s.semValor)+' de '+fN(n)+'.'),
+    tipped(st(n?fP(s.semValor/n):'—','% sem valor','sobre os leads da seleção'),'% sem valor = '+ratioTxt(s.semValor,n)+' (leads sem valor ÷ total de leads da seleção).'),
+    tipped(st(fN(s.semBairro),'Leads sem bairro'),'Leads sem bairro de interesse informado: '+fN(s.semBairro)+' de '+fN(n)+' ('+fP(n?s.semBairro/n:null)+').'),
+    tipped(st(fN(s.alertas),'Registros para conferência','valor acima de R$ 10 milhões'),'Leads com valor do imóvel acima de R$ 10 milhões: '+fN(s.alertas)+'. São registros para conferência, não erros confirmados. Não saem das análises (só do ticket médio).'));
 });
 dash.draw('q_tbl',box=>{
   const g=dash.data('alertas'),r=dash.data('resumo');if(g.status!=='ok'||r.status!=='ok'){mount(box);return;}
